@@ -10,11 +10,6 @@ const authLoginBtn = document.getElementById("auth-login");
 const authRegisterBtn = document.getElementById("auth-register");
 const loginNameField = document.querySelector(".auth-name-field");
 const loginCopy = document.getElementById("login-copy");
-const otpPanel = document.getElementById("otp-panel");
-const otpMessage = document.getElementById("otp-message");
-const otpCodeInput = document.getElementById("otp-code");
-const verifyOtpBtn = document.getElementById("verify-otp");
-const resendOtpBtn = document.getElementById("resend-otp");
 const loginStatusNode = document.getElementById("login-status");
 const toastNode = document.getElementById("toast");
 const loginScreen = document.getElementById("login-screen");
@@ -73,7 +68,6 @@ const FIRESTORE_COLLECTIONS = {
 
 let authMode = "login";
 let pendingRegistration = null;
-let currentOtp = null;
 let lastSubmitter = null;
 let currentPhotographerIndex = 0;
 let adminPosts = [];
@@ -82,35 +76,7 @@ let editingProfileDetails = false;
 let firestoreDb = null;
 let firebaseConfigured = false;
 
-let photographers = [
-  {
-    name: "Asha Menon",
-    location: "Kochi",
-    device: "Canon EOS R6",
-    packages: "Wedding, Portrait",
-    contact: "+91 98765 43210",
-    avatar: "https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=320&q=80",
-    summary: "Warm cinematic portraits with a natural storytelling style.",
-  },
-  {
-    name: "Ravi Sharma",
-    location: "Jaipur",
-    device: "Sony A7 IV",
-    packages: "Travel, Event",
-    contact: "+91 91234 56789",
-    avatar: "https://images.unsplash.com/photo-1500534314209-a25ddb2bd429?auto=format&fit=crop&w=320&q=80",
-    summary: "Bold travel photography with vibrant colors and motion.",
-  },
-  {
-    name: "Nadia Joseph",
-    location: "Bengaluru",
-    device: "iPhone 15 Pro",
-    packages: "Lifestyle, Social Media",
-    contact: "+91 99887 66554",
-    avatar: "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=320&q=80",
-    summary: "Minimal, modern content that feels authentic and polished.",
-  },
-];
+let photographers = [];
 
 if (yearNode) {
   yearNode.textContent = new Date().getFullYear();
@@ -318,14 +284,6 @@ function showSite() {
   }
 }
 
-function hideOtpPanel() {
-  if (!otpPanel) return;
-  otpPanel.hidden = true;
-  if (otpCodeInput) otpCodeInput.value = "";
-  pendingRegistration = null;
-  currentOtp = null;
-}
-
 function setAuthMode(mode) {
   authMode = mode;
   if (authLoginBtn) authLoginBtn.classList.toggle("active", mode === "login");
@@ -340,57 +298,9 @@ function setAuthMode(mode) {
   if (loginCopy) {
     loginCopy.textContent = mode === "login"
       ? "Existing numbers log in instantly. Enter phone and password."
-      : "New numbers register with OTP verification. Enter your details to receive the code.";
+      : "New numbers create an account with a password.";
   }
-  hideOtpPanel();
   setLoginStatus("You must sign in before using the site.", "info");
-}
-
-function getOtpApiUrl(path) {
-  const origin = window.location.origin;
-  if (!origin || origin === "null") {
-    return `http://localhost:3000${path}`;
-  }
-  return `${origin}${path}`;
-}
-
-function generateDemoOtp() {
-  const code = Math.floor(100000 + Math.random() * 900000).toString();
-  currentOtp = code;
-  return code;
-}
-
-async function startOtpVerification(phone) {
-  if (otpPanel) otpPanel.hidden = false;
-  if (otpMessage) otpMessage.textContent = `Sending one-time code to ${phone}...`;
-  setLoginStatus(`Sending OTP to ${phone}...`, "info");
-
-  try {
-    const response = await fetch(getOtpApiUrl("/api/send-otp"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ phone })
-    });
-
-    const data = await response.json().catch(() => ({}));
-    if (response.ok && data.success) {
-      currentOtp = data.code || null;
-      if (otpPanel) otpPanel.hidden = false;
-      if (otpMessage) {
-        otpMessage.textContent = `OTP sent to ${phone}. Enter the code you received.`;
-      }
-      setLoginStatus(`OTP sent to ${phone}.`, "info");
-      return;
-    }
-
-    throw new Error(data.message || "Unable to send OTP right now.");
-  } catch (error) {
-    const fallbackCode = generateDemoOtp();
-    if (otpMessage) {
-      otpMessage.textContent = `Demo OTP for ${phone}: ${fallbackCode}. Enter that code to continue.`;
-    }
-    setLoginStatus(`OTP unavailable, using demo code ${fallbackCode}.`, "info");
-  }
 }
 
 function showLogin(message = "You must sign in before using the site.", type = "info") {
@@ -399,7 +309,6 @@ function showLogin(message = "You must sign in before using the site.", type = "
   if (adminTab) adminTab.classList.add("hidden");
   if (loginBtn) loginBtn.hidden = true;
   if (logoutBtn) logoutBtn.hidden = true;
-  hideOtpPanel();
   if (loginForm) loginForm.reset();
   if (message) setLoginStatus(message, type);
   updateUserDisplay("", "");
@@ -430,41 +339,7 @@ function showToast(message, type = "info") {
 let currentUser = null;
 
 function ensureCurrentUserProfile(userName, phone) {
-  const existingProfile = photographers.find(
-    (person) => person.ownerPhone === phone || (person.isOwner && person.ownerPhone === phone)
-  );
-
-  if (existingProfile) {
-    existingProfile.name = userName;
-    existingProfile.isOwner = true;
-    existingProfile.ownerPhone = phone;
-    existingProfile.contact = existingProfile.contact || phone;
-    existingProfile.summary = existingProfile.summary || `Public profile for ${userName}.`;
-    setStoredPhotographers(photographers);
-    renderPhotographers();
-    renderFeaturedGallery();
-    renderRegisteredMembers();
-    return existingProfile;
-  }
-
-  const publicProfile = {
-    name: userName,
-    location: "Location not added yet",
-    device: "",
-    packages: "",
-    contact: phone,
-    avatar: "https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=320&q=80",
-    summary: `Public profile for ${userName}.`,
-    isOwner: true,
-    ownerPhone: phone,
-  };
-
-  photographers.push(publicProfile);
-  setStoredPhotographers(photographers);
-  renderPhotographers();
-  renderFeaturedGallery();
-  renderRegisteredMembers();
-  return publicProfile;
+  return null;
 }
 
 const activePhone = getActiveUser();
@@ -580,8 +455,18 @@ function handleAuthSubmit(event) {
     return;
   }
 
-  pendingRegistration = { name, phone, password, rememberPassword };
-  startOtpVerification(phone);
+  const users = getStoredUsers();
+  users[phone] = {
+    name,
+    password,
+    rememberPassword,
+  };
+  setStoredUsers(users);
+  currentUser = { name, phone };
+  setActiveUser(phone);
+  setLoginStatus("Account created and signed in.", "success");
+  showToast("Account created and signed in.", "success");
+  showSite();
 }
 
 if (loginForm) {
@@ -632,65 +517,6 @@ if (loginPhoneInput) {
   });
 }
 
-if (verifyOtpBtn) {
-  verifyOtpBtn.addEventListener("click", async () => {
-    const otp = otpCodeInput && otpCodeInput.value ? otpCodeInput.value.trim() : "";
-    if (!pendingRegistration) {
-      setLoginStatus("No registration pending. Start sign up again.", "error");
-      return;
-    }
-
-    try {
-      let verified = false;
-      try {
-        const response = await fetch(getOtpApiUrl("/api/verify-otp"), {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ phone: pendingRegistration.phone, code: otp })
-        });
-
-        const data = await response.json().catch(() => ({}));
-        verified = response.ok && data.success;
-      } catch (error) {
-        verified = Boolean(currentOtp && otp && otp === currentOtp);
-      }
-
-      if (!verified) {
-        throw new Error("OTP is incorrect. Check the code and try again.");
-      }
-
-      const users = getStoredUsers();
-      users[pendingRegistration.phone] = {
-        name: pendingRegistration.name,
-        password: pendingRegistration.password,
-        rememberPassword: pendingRegistration.rememberPassword,
-        verified: true,
-      };
-      setStoredUsers(users);
-      currentUser = { name: pendingRegistration.name, phone: pendingRegistration.phone };
-      ensureCurrentUserProfile(pendingRegistration.name, pendingRegistration.phone);
-      renderRegisteredMembers();
-      setActiveUser(pendingRegistration.phone);
-      setLoginStatus("Account created and signed in.", "success");
-      showToast("Account created and signed in.", "success");
-      hideOtpPanel();
-      showSite();
-    } catch (error) {
-      setLoginStatus(error.message || "OTP is incorrect. Check the code and try again.", "error");
-    }
-  });
-}
-
-if (resendOtpBtn) {
-  resendOtpBtn.addEventListener("click", () => {
-    if (!pendingRegistration) {
-      setLoginStatus("No pending registration to resend OTP.", "error");
-      return;
-    }
-    startOtpVerification(pendingRegistration.phone);
-  });
-}
-
 if (logoutBtn) {
   logoutBtn.addEventListener("click", () => {
     clearActiveUser();
@@ -723,7 +549,7 @@ function updateSubmitterPage(person) {
   if (submitterDeviceNode) submitterDeviceNode.textContent = person.device || "Unknown device";
   if (submitterPackagesNode) submitterPackagesNode.textContent = person.packages || "General";
   if (submitterContactNode) submitterContactNode.textContent = person.contact || "—";
-  if (submitterCopy) submitterCopy.textContent = `Your submission for ${person.name} is live and now part of the photographer directory.`;
+  if (submitterCopy) submitterCopy.textContent = `Your submission for ${person.name} has been saved and is ready for review.`;
 }
 
 function escapeHtml(value = "") {
@@ -1141,20 +967,8 @@ if (detailsForm) {
       contact,
       avatar: avatar || "https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?auto=format&fit=crop&w=320&q=80",
       summary: `A photographer from ${location} offering ${packages} packages.`,
-      isOwner: Boolean(currentUser),
-      ownerPhone: currentUser ? currentUser.phone : null,
     };
 
-    if (existingOwnerIndex >= 0) {
-      photographers[existingOwnerIndex] = {
-        ...photographers[existingOwnerIndex],
-        ...newPhotographer,
-      };
-    } else {
-      photographers.push(newPhotographer);
-    }
-
-    setStoredPhotographers(photographers);
     if (photographerSearchInput) photographerSearchInput.value = "";
     renderPhotographers();
     renderFeaturedGallery();
@@ -1164,7 +978,7 @@ if (detailsForm) {
     switchScreen("submitter");
 
     if (detailsStatus) {
-      detailsStatus.textContent = `Thanks ${name}! Your details were submitted and added to the photographers list.`;
+      detailsStatus.textContent = `Thanks ${name}! Your details were saved for review.`;
       detailsStatus.className = "auth-status success";
     }
     showToast(`Thanks ${name}! Your details were submitted.`, "success");
@@ -1174,29 +988,13 @@ if (detailsForm) {
 }
 
 function renderFeaturedGallery() {
+  if (!galleryCards.length) return;
   galleryCards.forEach((card, index) => {
-    const photographerIndex = Number(card.getAttribute("data-photographer-index"));
-    const person = photographers[photographerIndex] || photographers[index] || photographers[0] || null;
     const image = card.querySelector("img");
-    const title = card.querySelector(".gallery-card-title");
-    const copy = card.querySelector(".gallery-card-copy");
-    const badge = card.querySelector(".gallery-card-badge");
-
     if (image) {
-      image.src = person?.avatar || galleryFallbacks[index] || galleryFallbacks[0];
-      image.alt = person?.name ? `${person.name} portfolio preview` : "Photography portfolio preview";
+      image.src = galleryFallbacks[index] || galleryFallbacks[0];
+      image.alt = "Photography portfolio preview";
     }
-    if (title) {
-      title.textContent = person?.name || "Featured photographer";
-    }
-    if (copy) {
-      copy.textContent = person?.summary || "Explore their details, packages, and portfolio highlights.";
-    }
-    if (badge) {
-      badge.textContent = person?.location ? `${person.location} studio` : "Featured work";
-    }
-
-    card.dataset.photographerIndex = String(photographerIndex >= 0 ? photographerIndex : index);
   });
 }
 
@@ -1206,7 +1004,6 @@ function getRegisteredMembers() {
     name: user.name || "Member",
     phone,
     rememberPassword: Boolean(user.rememberPassword),
-    verified: Boolean(user.verified),
   }));
 }
 
@@ -1227,7 +1024,6 @@ function renderRegisteredMembers() {
           <p>${escapeHtml(member.phone)}</p>
         </div>
         <div class="member-badges">
-          <span class="member-pill">${member.verified ? "Verified" : "Public"}</span>
           <span class="member-pill secondary">${member.rememberPassword ? "Saved device" : "Registered"}</span>
         </div>
       </article>
@@ -1268,7 +1064,6 @@ function renderPhotographers(query = "") {
           <div class="photographer-card-content">
             <div class="photographer-card-title-row">
               <h3>${person.name}</h3>
-              ${person.verified ? '<span class="verified-chip">Verified</span>' : '<span class="verified-chip pending">Public</span>'}
             </div>
             <p><strong>Location:</strong> ${person.location}</p>
             <div class="photographer-card-description ${selected ? "open" : ""}">
